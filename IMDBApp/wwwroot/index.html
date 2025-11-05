@@ -1,0 +1,277 @@
+﻿<!DOCTYPE html>
+<html lang="da">
+<head>
+    <meta charset="UTF-8" />
+    <title>IMDB UI</title>
+    <style>
+        body {
+            font-family: Arial;
+            max-width: 900px;
+            margin: 2rem auto;
+        }
+
+        h1 {
+            text-align: center;
+        }
+
+        section {
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            padding: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        input, button {
+            margin: .3rem;
+            padding: .45rem;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        ul {
+            list-style: none;
+            padding: 0;
+        }
+
+        li {
+            margin-bottom: .4rem;
+        }
+
+        .ok {
+            color: green;
+        }
+
+        .err {
+            color: #b00020;
+            white-space: pre-wrap;
+        }
+
+        .actions button {
+            margin-left: .5rem;
+        }
+    </style>
+</head>
+<body>
+    <h1>🎬 IMDB Database</h1>
+    <p id="status" class="ok">Connection secured</p>
+
+    <!-- FILM -->
+    <section>
+        <h2>🔍 Search for Movie</h2>
+        <input id="movieQuery" placeholder="Search Movie..." />
+        <button onclick="searchMovies()">Search</button>
+        <ul id="movieList"></ul>
+        <div id="movieError" class="err"></div>
+    </section>
+
+    <section>
+        <h2>➕ Add Movie</h2>
+        <input id="tconst" placeholder="tconst (fx tt_TEST1)" />
+        <input id="title" placeholder="Title" />
+        <input id="type" placeholder="Type (movie/short)" />
+        <input id="year" type="number" placeholder="Year" />
+        <input id="runtime" type="number" placeholder="Playtime (min)" />
+        <button onclick="addMovie()">Add</button>
+        <div id="movieMsg"></div>
+    </section>
+
+    <!-- PERSONER -->
+    <section>
+        <h2>🎭 Search for Person</h2>
+        <input id="personQuery" placeholder="Search for Person..." />
+        <button onclick="searchPersons()">Search</button>
+        <ul id="personList"></ul>
+        <div id="personError" class="err"></div>
+    </section>
+
+    <section>
+        <h2>➕ Add Person</h2>
+        <input id="nconst" placeholder="nconst (fx nm_TEST1)" />
+        <input id="name" placeholder="Name" />
+        <input id="birth" type="number" placeholder="BirthYear" />
+        <button onclick="addPerson()">Add</button>
+        <div id="personMsg"></div>
+    </section>
+
+    <script>
+        const API = "http://localhost:5295/api/imdb";
+
+        // --- Check backend-forbindelse ---
+        async function checkHealth() {
+            try {
+                const res = await fetch(API + "/movies?q=test");
+                status.textContent = res.ok ? "Backend OK ✅" : "Backend ikke forbundet!";
+                status.className = res.ok ? "ok" : "err";
+            } catch {
+                status.textContent = "Backend ikke forbundet!";
+                status.className = "err";
+            }
+        }
+
+        // SØG FILM
+        async function searchMovies() {
+            const q = document.getElementById("movieQuery").value;
+            const list = document.getElementById("movieList");
+            const err = document.getElementById("movieError");
+            list.innerHTML = "";
+            err.textContent = "";
+            try {
+                const res = await fetch(`${API}/movies?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                if (!Array.isArray(data)) throw new Error("Ugyldigt svar");
+                data.forEach(m => {
+                    const li = document.createElement("li");
+                    const title = m.primaryTitle || "(ukendt titel)";
+                    const year = m.startYear ? ` (${m.startYear})` : "";
+                    const genres = m.genres ? ` – ${m.genres}` : "";
+                    li.textContent = `${title}${year}${genres}`;
+                    const div = document.createElement("div");
+                    div.className = "actions";
+                    div.innerHTML = `
+                <button onclick="editMovie('${m.tconst}', '${m.primaryTitle}', ${m.startYear || 0}, 100)">✏️ Edit</button>
+                <button onclick="deleteMovie('${m.tconst}')">🗑️ Delete</button>`;
+                    li.appendChild(div);
+                    list.appendChild(li);
+                });
+            } catch (e) { err.textContent = "Fejl: " + e.message; }
+        }
+
+        // SØG PERSONER
+        async function searchPersons() {
+            const q = document.getElementById("personQuery").value;
+            const list = document.getElementById("personList");
+            const err = document.getElementById("personError");
+            list.innerHTML = "";
+            err.textContent = "";
+            try {
+                const res = await fetch(`${API}/persons?q=${encodeURIComponent(q)}`);
+                const data = await res.json();
+                if (!Array.isArray(data)) throw new Error("Ugyldigt svar");
+                data.forEach(p => {
+                    const li = document.createElement("li");
+                    const name = p.primaryName || "(ukendt navn)";
+                    const prof = p.professions || "";
+                    li.textContent = `${name}${prof ? " – " + prof : ""}`;
+                    const div = document.createElement("div");
+                    div.className = "actions";
+                    div.innerHTML = `
+                <button onclick="editPerson('${p.nconst}', '${p.primaryName}', ${p.birthYear || 0})">✏️ Edit</button>
+                <button onclick="deletePerson('${p.nconst}')">🗑️ Delete</button>`;
+                    li.appendChild(div);
+                    list.appendChild(li);
+                });
+            } catch (e) { err.textContent = "Fejl: " + e.message; }
+        }
+
+        // TILFØJ FILM 
+        async function addMovie() {
+            const body = {
+                tconst: tconst.value,
+                title: title.value,
+                type: type.value,
+                year: Number(year.value),
+                runtime: Number(runtime.value)
+            };
+            try {
+                const res = await fetch(`${API}/addmovie`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                movieMsg.textContent = data[0]?.message || "Movie Added";
+                movieMsg.className = res.ok ? "ok" : "err";
+            } catch (e) {
+                movieMsg.textContent = "Fejl: " + e.message;
+                movieMsg.className = "err";
+            }
+        }
+
+        // TILFØJ PERSON 
+        async function addPerson() {
+            const body = {
+                nconst: nconst.value,
+                name: name.value,
+                birth: Number(birth.value)
+            };
+            try {
+                const res = await fetch(`${API}/addperson`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                personMsg.textContent = data[0]?.message || "Person Added";
+                personMsg.className = res.ok ? "ok" : "err";
+            } catch (e) {
+                personMsg.textContent = "Fejl: " + e.message;
+                personMsg.className = "err";
+            }
+        }
+
+        // OPDATER FILM
+        async function editMovie(tconst, title, year, runtime) {
+            const newTitle = prompt("Ny titel:", title);
+            if (!newTitle) return;
+            const newYear = prompt("Nyt år:", year);
+            const newRuntime = prompt("Ny spilletid:", runtime);
+            const body = { title: newTitle, year: Number(newYear), runtime: Number(newRuntime) };
+            try {
+                const res = await fetch(`${API}/updatemovie/${tconst}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                alert(data[0]?.message || "Movie Updated");
+                searchMovies();
+            } catch (e) { alert("Fejl: " + e.message); }
+        }
+
+        // SLET FILM
+        async function deleteMovie(tconst) {
+            if (!confirm("Do you want to delete movie?")) return;
+            try {
+                const res = await fetch(`${API}/deletemovie/${tconst}`, { method: "DELETE" });
+                const data = await res.json();
+                alert(data[0]?.message || "Movie deleted");
+                searchMovies();
+            } catch (e) { alert("Fejl: " + e.message); }
+        }
+
+        // OPDATER PERSON
+        async function editPerson(nconst, name, birth) {
+            const newName = prompt("New name:", name);
+            if (!newName) return;
+            const newBirth = prompt("New Birthyear:", birth);
+            const body = { name: newName, birth: Number(newBirth) };
+            try {
+                const res = await fetch(`${API}/updateperson/${nconst}`, {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+                alert(data[0]?.message || "Person Updated");
+                searchPersons();
+            } catch (e) { alert("Fejl: " + e.message); }
+        }
+
+        // SLET PERSON
+        async function deletePerson(nconst) {
+            if (!confirm("Do you want to delete this person?")) return;
+            try {
+                const res = await fetch(`${API}/deleteperson/${nconst}`, { method: "DELETE" });
+                const data = await res.json();
+                alert(data[0]?.message || "Person deleted");
+                searchPersons();
+            } catch (e) { alert("Fejl: " + e.message); }
+        }
+
+        checkHealth();
+    </script>
+</body>
+</html>
+
